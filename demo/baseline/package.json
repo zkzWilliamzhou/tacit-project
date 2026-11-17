@@ -1,0 +1,7 @@
+{
+  "name": "demo-service",
+  "private": true,
+  "engines": {
+    "node": "20"
+  }
+}

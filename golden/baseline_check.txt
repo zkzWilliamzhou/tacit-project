@@ -1,0 +1,65 @@
+tacit 0.1.0 — repository assumption check
+
+RUN
+  run_id         run_84a87ec48efaad8e3ffb747b
+  repository     /GOLDEN_REPO
+  assumptions    1
+  probes         5
+  started_at     2026-11-10T09:14:02Z
+
+RESULT
+  assumption     runtime.node.version
+  state          falsified
+  severity       medium
+  required       true
+  evidence       7 present, 0 missing, 1 disagreement
+  probe          probe.dockerfile.node  result=FAIL  Dockerfile:2
+  probe          probe.workflow.node  result=PASS  .github/workflows/ci.yml:9
+  probe          probe.engines.node  result=PASS  package.json:1
+  probe          probe.nvmrc.node  result=PASS  .nvmrc:1
+  probe          probe.node.version.agreement  result=FAIL  Dockerfile:2
+FALSIFICATION DIFF
+  assumption      runtime.node.version
+  previous_state  verified
+  new_state       falsified
+  previous_evidence
+    - Dockerfile:2  FROM node:20 AS build  probe=probe.dockerfile.node  result=PASS
+    - .github/workflows/ci.yml:9  node:20  probe=probe.workflow.node  result=PASS
+    - package.json:1  20  probe=probe.engines.node  result=PASS
+    - .nvmrc:1  20  probe=probe.nvmrc.node  result=PASS
+    - .env.example:1  NODE_VERSION=20  probe=probe.node.version.agreement  result=PASS
+  current_evidence
+    - Dockerfile:2  FROM node:22-alpine AS build  probe=probe.dockerfile.node  result=FAIL
+    - .github/workflows/ci.yml:9  node:20  probe=probe.workflow.node  result=PASS
+    - package.json:1  20  probe=probe.engines.node  result=PASS
+    - .nvmrc:1  20  probe=probe.nvmrc.node  result=PASS
+    - Dockerfile:2  FROM node:22-alpine AS build  probe=probe.node.version.agreement  result=FAIL
+  change
+    Dockerfile:2 changed from FROM node:20 AS build to FROM node:22-alpine AS build
+    probe.node.version.agreement evidence anchor moved to Dockerfile:2
+  probe_transitions  probe.dockerfile.node:PASS->FAIL, probe.node.version.agreement:PASS->FAIL
+  reason
+    runtime.node.version was verified because probe.dockerfile.node observed 'FROM node:20 AS build'; it is falsified because Dockerfile:2 now observes 'FROM node:22-alpine AS build' (probe probe.dockerfile.node changed PASS -> FAIL).
+
+CONFLICT
+  conflict_id    cf_774b744d44ed9c3c
+  fact           runtime.node.version
+  status         live
+  policy         block
+  sources        5
+    - .env.example:1  20  extractor=env_example
+    - .github/workflows/ci.yml:9  20  extractor=github_actions_container_image
+    - .nvmrc:1  20  extractor=nvmrc
+    - Dockerfile:2  22  extractor=dockerfile_from
+    - package.json:1  20  extractor=package_json_engines
+
+SUMMARY
+  documented   0
+  checked      0
+  verified     0
+  falsified    1
+  unknown      0
+  conflicts    1 live, 0 resolved
+  redactions   0
+
+exit=1

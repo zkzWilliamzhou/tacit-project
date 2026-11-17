@@ -1,0 +1,57 @@
+tacit final verification
+date: 2026-11-10 21:17:29 CST
+
+=== 1. compileall ===
+OK
+
+=== 2. tools/prove_stdlib.py ===
+tacit stdlib proof: scanned 18 modules
+  imports: stdlib allowlist only; no third-party runtime deps
+  no eval/exec/compile/__import__, no subprocess/socket/network, no pickle/yaml.load
+PASS
+
+=== 3. full unittest suite ===
+.....................................................................................................................
+----------------------------------------------------------------------
+Ran 117 tests in 1.296s
+
+OK
+
+=== 4. golden byte-identical contract ===
+test_O25_golden_transcripts_are_byte_identical (tests.test_outputs.GoldenTranscriptTests) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.291s
+
+OK
+
+=== 5. scripts/verify.sh (end-to-end) ===
+== 1/5 stdlib + no-execution AST proof ==
+tacit stdlib proof: scanned 18 modules
+  imports: stdlib allowlist only; no third-party runtime deps
+  no eval/exec/compile/__import__, no subprocess/socket/network, no pickle/yaml.load
+PASS
+== 2/5 full unittest suite ==
+.....................................................................................................................
+----------------------------------------------------------------------
+Ran 117 tests in 1.571s
+
+OK
+== 3/5 golden byte-identical output contract ==
+test_O25_golden_transcripts_are_byte_identical (tests.test_outputs.GoldenTranscriptTests) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.321s
+
+OK
+== 4/5 automatic derivation is runnable ==
+tacit: wrote derived manifest to /tmp/tmp.6F9ODNVzHN/assumptions.json
+== 5/5 baseline -> falsification diff ==
+ALL CHECKS PASSED
+
+=== 6. clean-unpack acceptance (tacit.zip extracted into an empty directory) ===
+  unittest discover -s tests ............... Ran 117 tests ... OK
+  GoldenTranscriptTests .................... OK (byte-identical)
+  tools/prove_stdlib.py .................... PASS (18 modules)
+  bash scripts/verify.sh ................... ALL CHECKS PASSED
+FINAL VERDICT: PASS — 9 review rounds complete, no unverified claims.

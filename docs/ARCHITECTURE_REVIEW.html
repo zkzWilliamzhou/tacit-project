@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tacit — architecture review (improve-codebase-architecture)</title>
+<style>
+  :root{--bg:#0e1117;--panel:#161b22;--ink:#e6edf3;--muted:#8b949e;--line:#30363d;--good:#3fb950;--warn:#d29922;--bad:#f85149;--accent:#58a6ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+  .wrap{max-width:1120px;margin:0 auto;padding:48px 24px 80px}
+  h1{font-size:30px;margin:0 0 6px} h2{font-size:21px;margin:44px 0 14px;border-bottom:1px solid var(--line);padding-bottom:8px}
+  h3{font-size:16px;margin:0 0 10px} p{color:var(--muted)} code{background:#21262d;padding:2px 6px;border-radius:4px;color:#c9d1d9;font-size:13px}
+  .sub{color:var(--muted);margin-top:0}
+  .grid{display:grid;gap:16px} .two{grid-template-columns:1fr 1fr}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+  .badge{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;padding:3px 9px;border-radius:20px;text-transform:uppercase}
+  .b-strong{background:rgba(63,185,80,.15);color:var(--good);border:1px solid rgba(63,185,80,.4)}
+  .b-worth{background:rgba(210,153,34,.15);color:var(--warn);border:1px solid rgba(210,153,34,.4)}
+  .b-spec{background:rgba(139,148,158,.15);color:var(--muted);border:1px solid var(--line)}
+  .kv{font-size:13px;color:var(--muted);margin:2px 0} .kv b{color:var(--ink);font-weight:600}
+  .diagram{background:#0b0f14;border:1px solid var(--line);border-radius:8px;padding:14px;margin-top:12px}
+  .flow{display:flex;flex-direction:column;gap:6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#c9d1d9}
+  .box{border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:#161b22}
+  .box.hot{border-color:var(--bad);background:rgba(248,81,73,.08)}
+  .box.deep{border-color:var(--good);background:rgba(63,185,80,.08)}
+  .arrow{color:var(--muted);padding-left:12px}
+  table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
+  th,td{text-align:left;border-bottom:1px solid var(--line);padding:9px 10px;vertical-align:top}
+  th{color:var(--muted);font-weight:600}
+  .top{border-left:3px solid var(--accent)}
+  .ok{color:var(--good)} .no{color:var(--bad)}
+  footer{margin-top:52px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:16px}
+  @media(max-width:760px){.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Architecture review — <code>tacit</code></h1>
+  <p class="sub">Method: <code>improve-codebase-architecture</code> (Matt Pocock) · vocabulary: module, interface, depth, seam, adapter, leverage, locality · deletion test applied · self-contained, no CDN, opens offline</p>
+
+  <h2>1. Scope (YAGNI)</h2>
+  <div class="card">
+    <p class="kv"><b>Where we looked:</b> the recently changed, repeatedly touched modules — <code>render.py</code>, <code>assess.py</code>, <code>artifacts.py</code>, <code>state.py</code>, <code>cli.py</code>. These are the hot spots: every review round that changed output or truth-state touched them.</p>
+    <p class="kv"><b>Friction actually experienced:</b> answering "how does an untrusted string become safe in this format?" required reading five thin wrappers at the top of <code>render.py</code> <em>and</em> <code>redact.py</code>. The encoding rules had low <b>locality</b>. A second friction: <code>evaluate()</code> in <code>probes.py</code> is a 250-line branch ladder where each branch re-derives its own evidence shape.</p>
+    <p class="kv"><b>Deletion test:</b> deleting <code>errors.py</code> would just move constants → shallow, do not deepen. Deleting the five encoders would concentrate complexity into every renderer → a real deepening candidate.</p>
+  </div>
+
+  <h2>2. Candidates</h2>
+  <div class="grid two">
+
+    <div class="card">
+      <span class="badge b-strong">Strong</span>
+      <h3 style="margin-top:10px">A — Deepen the output encoding seam</h3>
+      <p class="kv"><b>Files:</b> <code>render.py</code>, <code>redact.py</code> → new <code>display.py</code></p>
+      <p><b>Problem:</b> five shallow wrappers (<code>_s</code>, <code>_xml_text</code>, <code>_xml_attr</code>, <code>_cdata</code>, <code>_uri</code>) have an interface almost as complex as their implementation, while the actual redaction lives in another module. Per-sink rules are scattered; a new sink would have to re-derive all of them. Low locality, weak test surface.</p>
+      <p><b>Solution:</b> one <b>module</b> owns the whole <b>seam</b>: any untrusted value → five narrow <b>adapters</b>. Callers never choose encoders, escape tables, or redaction order. High <b>leverage</b>: every renderer, present and future, benefits.</p>
+      <p><b>Benefits:</b> the interface is now the test surface (7 direct unit tests); locality is one file; new sinks add one adapter instead of five decisions.</p>
+      <div class="diagram">
+        <div class="flow">
+          <div class="box hot">render.py: _s / _xml_text / _xml_attr / _cdata / _uri (shallow wrappers)</div>
+          <div class="arrow">↓ calls ↘ &nbsp;&nbsp;&nbsp;&nbsp; ↙ scattered rules</div>
+          <div class="box hot">redact.py: safe_display · sanitize_control · redact_text</div>
+          <div class="arrow">↓ 4 renderers each re-derive the order</div>
+          <div class="box">text · json · junit · sarif</div>
+        </div>
+        <p class="kv" style="margin-top:10px"><b>Before</b> — understanding one concept bounces across 2 modules + 5 wrappers.</p>
+        <div class="flow" style="margin-top:14px">
+          <div class="box deep">display.py — text() / xml_text() / xml_attr() / cdata() / uri()</div>
+          <div class="arrow">↓ one narrow interface, one module owns every rule</div>
+          <div class="box">render.py → text · json · junit · sarif</div>
+        </div>
+        <p class="kv" style="margin-top:10px"><b>After</b> — deletion would concentrate complexity; the module is deep.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <span class="badge b-worth">Worth exploring</span>
+      <h3 style="margin-top:10px">B — Probe evaluator registry</h3>
+      <p class="kv"><b>Files:</b> <code>probes.py</code> (~316 lines), <code>manifest.py</code></p>
+      <p><b>Problem:</b> <code>evaluate()</code> is a branch ladder; each of the 11 probe types re-builds its own <code>Evidence</code> and <code>ProbeResult</code>. Adding a type means editing the middle of the largest function. The <b>interface</b> (one giant function) is wider than any single implementation.</p>
+      <p><b>Solution:</b> a <code>PROBE_EVALUATORS</code> registry maps type → pure function with a uniform <code>(probe, scan, store, policy) → ProbeResult</code> signature; <code>evaluate()</code> becomes dispatch only.</p>
+      <p><b>Benefits:</b> each evaluator independently testable through one narrow interface; high locality for a single probe's semantics; the closed probe-type set becomes a single table.</p>
+      <p><b>Why not first:</b> it is a larger diff touching verdict logic. Candidate A achieves a real deepening with a purely mechanical, byte-verifiable move. Do B in a later release with its own golden gate.</p>
+    </div>
+
+    <div class="card">
+      <span class="badge b-spec">Speculative</span>
+      <h3 style="margin-top:10px">C — One strict-JSON module</h3>
+      <p class="kv"><b>Files:</b> <code>artifacts.py</code> (<code>load_json_strict</code>), <code>state.py</code> (envelope parse)</p>
+      <p><b>Problem:</b> duplicate-key and NaN rejection are implemented twice with different error types (<code>ParseError</code> vs <code>StateCorruptError</code>). That duplication is real but small.</p>
+      <p><b>Solution:</b> a shared strict reader with a pluggable error type. <b>Risk:</b> state corruption messages and exit-3 semantics are part of the public contract; a merge could silently change them. Only attempt with a dedicated state-corruption golden.</p>
+    </div>
+
+    <div class="card">
+      <span class="badge b-spec">Speculative</span>
+      <h3 style="margin-top:10px">D — Dead code sweep</h3>
+      <p class="kv"><b>Files:</b> <code>render.py</code> (<code>_fmt_value</code>), <code>artifacts.py</code> (<code>ScanResult.by_source</code> usage audit)</p>
+      <p><b>Finding:</b> <code>_fmt_value</code> was unused. It was deleted as part of Candidate A — zero behavior change, verified by golden. No other dead exports were found; no circular imports exist (the graph is a clean DAG: primitives → containment → artifacts → manifest/probes → conflicts/state → assess → render/display → cli).</p>
+    </div>
+  </div>
+
+  <h2>3. Top recommendation</h2>
+  <div class="card top">
+    <h3>Candidate A — implemented in Round 8</h3>
+    <p>Concentrate the five encoders into <code>tacit/display.py</code>; <code>render.py</code> keeps thin aliases so no call site changes; delete <code>_fmt_value</code>. It is the smallest change with the highest leverage, and it creates a genuinely new, directly testable seam. Candidates B and C are recorded for later releases, not silently dropped.</p>
+    <table>
+      <tr><th>Behavior preservation contract</th><th>Result</th></tr>
+      <tr><td><code>golden/baseline_check.txt</code> byte-identical</td><td class="ok">PASS</td></tr>
+      <tr><td><code>golden/baseline_check.json</code> byte-identical</td><td class="ok">PASS</td></tr>
+      <tr><td><code>golden/baseline_check.xml</code> byte-identical</td><td class="ok">PASS</td></tr>
+      <tr><td><code>golden/baseline_check.sarif</code> byte-identical</td><td class="ok">PASS</td></tr>
+      <tr><td>Full unittest suite (117 cases)</td><td class="ok">PASS</td></tr>
+      <tr><td>Exit codes 0 / 1 / 2 / 3 unchanged</td><td class="ok">PASS</td></tr>
+      <tr><td>State file bytes unchanged</td><td class="ok">PASS</td></tr>
+      <tr><td><code>tools/prove_stdlib.py</code> over 18 modules</td><td class="ok">PASS</td></tr>
+      <tr><td>Any program function changed?</td><td class="no">NO</td></tr>
+    </table>
+  </div>
+
+  <h2>4. Grilling decisions recorded</h2>
+  <div class="card">
+    <p class="kv"><b>Q: Does the new module introduce a concept not in the glossary?</b> No new domain term; <code>display</code> is an output adapter, not an assumption/domain concept. <code>GLOSSARY.md</code> was not needed — v0.1 has no domain vocabulary beyond fact, evidence, assumption, probe, conflict, truth state.</p>
+    <p class="kv"><b>Q: What sits behind the seam?</b> Secret redaction, control/ANSI stripping, XML escaping, attribute quoting, CDATA splitting, URI percent-encoding. All of it, in one place.</p>
+    <p class="kv"><b>Q: What tests survive the change?</b> All existing renderer tests unchanged (they call the same aliases), plus 7 new direct tests on the deepened module. This is the "interface is the test surface" principle.</p>
+    <p class="kv"><b>Q: Any ADR conflict?</b> No ADRs exist in v0.1; the behavior freeze in <code>docs/REVIEW_LOG.md</code> Round 7 served as the constraint.</p>
+    <p class="kv"><b>Q: Could this change a function?</b> Only if an escaping rule changed. It did not: the safe-URI character set, CDATA split string, redaction order, and XML helpers were moved verbatim. Golden proves it.</p>
+  </div>
+
+  <footer>Generated for the behavior-preserving architecture pass. No CDN, no external assets — this report opens offline. Verification evidence: <code>VERIFICATION.txt</code>, <code>golden/</code>, <code>tests/test_display.py</code>.</footer>
+</div>
+</body>
+</html>
