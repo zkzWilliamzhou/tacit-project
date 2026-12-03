@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="tacit">
+  <testsuite name="tacit" tests="1" failures="1" errors="0" skipped="0" time="0">
+    <system-out>REDACTED sensitive values: 0</system-out>
+    <testcase classname="tacit.runtime.node.version" name="runtime.node.version" time="0">
+      <failure type="tacit:Falsified" message="assumption=runtime.node.version state=falsified conflicts=cf_774b744d44ed9c3c">
+        <![CDATA[runtime.node.version was verified because probe.dockerfile.node observed 'FROM node:20 AS build'; it is falsified because Dockerfile:2 now observes 'FROM node:22-alpine AS build' (probe probe.dockerfile.node changed PASS -> FAIL).]]>
+      </failure>
+    </testcase>
+  </testsuite>
+</testsuites>
